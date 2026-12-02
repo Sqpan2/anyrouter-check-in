@@ -13,7 +13,7 @@
 
 **维护开源不易，如果本项目帮助到了你，请帮忙点个 Star，谢谢!**
 
-用于 Claude Code 中转站 Any Router 网站多账号每日签到，一次 $25，限时注册即送 100 美金，[点击这里注册](https://anyrouter.top/register?aff=gSsN)。业界良心，支持 Claude Sonnet 4.5、GPT-5-Codex、Claude Code 百万上下文（使用 `/model sonnet[1m]` 开启），`gemini-2.5-pro` 模型。
+用于 Any Router 网站多账号每日签到，实际奖励金额与签到日期以网站当前规则为准。
 
 ## 功能特性
 
@@ -30,14 +30,20 @@
 
 ### 2. 获取账号信息
 
-对于每个需要签到的账号，你需要获取：(可借助 [在线 Secrets 配置生成器](https://millylee.github.io/anyrouter-check-in/))
+AnyRouter 推荐在[安全设置](https://anyrouter.top/security)创建访问令牌（`nap_` 开头），配置为 `access_token`，无需邮箱密码、session 或 `api_user`。令牌需要允许读取用户信息、查询签到状态和执行签到；请根据创建页面的权限选项授权，并确认有效期。模型调用使用的 API Key 不能替代此访问令牌。脚本会通过浏览器处理 WAF，并在同一浏览器会话中通过 Bearer 认证查询 `/api/user/checkin` 当日状态并按需签到，不需要填写登录表单。
+
+也支持 `email` 和 `password`：`email` 字段可填写用户名，脚本通过新版 `/sign-in` 登录并获取短期访问令牌。
+
+**旧配置迁移**：新版 AnyRouter 已不再使用 `/api/user/sign_in` 与旧 `session + new-api-user` 认证。请把 GitHub Secret `ANYROUTER_ACCOUNTS` 中的 AnyRouter 账号改为访问令牌或邮箱/用户名密码配置。如果 `PROVIDERS` 曾覆盖 AnyRouter 的旧路径，也请删除这些覆盖，使用内置配置。
+
+AgentRouter 等使用旧版会话认证的平台，也可继续配置：
 
 1. **Cookies**: 用于身份验证
 2. **API User**: 用于请求头的 new-api-user 参数（自己配置其它平台时该值需要注意匹配）
 
 #### 获取 Cookies：
 
-1. 打开浏览器，访问 https://anyrouter.top/
+1. 打开浏览器，访问对应旧版平台（例如 [AgentRouter](https://agentrouter.org/)）
 2. 登录你的账户
 3. 打开开发者工具 (F12)
 4. 切换到 "Application" 或 "存储" 选项卡
@@ -66,8 +72,7 @@
 [
   {
     "name": "我的主账号",
-    "email": "account1@example.com",
-    "password": "account1_password"
+    "access_token": "nap_your_access_token"
   },
   {
     "name": "备用账号",
@@ -80,9 +85,10 @@
 
 **字段说明**：
 
-- `email` + `password`：推荐的浏览器登录方式，登录成功后会自动获取 cookies 与用户标识
-- `cookies`：兼容旧版的 session cookies 登录方式
-- `api_user`：session cookies 登录时用于请求头的 new-api-user 参数；邮箱密码登录可省略
+- `access_token`：AnyRouter 安全设置生成的访问令牌，优先于邮箱密码和 cookies；认证失败时不会回退到其它凭据。仅适用于 `auth_mode: "bearer"` 的服务商
+- `email` + `password`：浏览器登录方式，`email` 也可填写用户名；登录成功后自动获取 cookies、用户标识及新版访问令牌
+- `cookies`：AgentRouter 等旧平台可使用 session cookies；AnyRouter 只能使用新版有效会话 cookies，通过 `/api/user/auth/refresh` 获取访问令牌。刷新会话会轮换 cookies，静态 Secret 不会自动更新，定时任务推荐使用访问令牌
+- `api_user`：旧平台 session 登录时的 `new-api-user` 请求头；AnyRouter 不使用该请求头，邮箱密码登录均可省略
 - `provider` (可选)：指定使用的服务商，默认为 `anyrouter`
 - `name` (可选)：自定义账号显示名称，用于通知和日志中标识账号
 
@@ -92,7 +98,7 @@
 - 如果未提供 `name` 字段，会使用 `Account 1`、`Account 2` 等默认名称
 - `anyrouter` 与 `agentrouter` 配置已内置，无需填写
 
-如果使用 session cookies 登录，接下来获取 cookies 与 api_user 的值。
+以下 session cookies 与 api_user 获取步骤仅适用于 AgentRouter 等旧版平台。
 
 通过 F12 工具，切到 Application 面板，拿到 session 的值，最好重新登录下，该值 1 个月有效期，但有可能提前失效，失效后报 401 错误，到时请再重新获取。
 
@@ -121,36 +127,32 @@
 
 ## 执行时间
 
-- 脚本每 6 小时执行一次（1. action 无法准确触发，基本延时 1~1.5h；2. 目前观测到 anyrouter 的签到是每 24h 而不是零点就可签到）
+- 自动执行时间以仓库工作流中的 `schedule` 为准；AnyRouter 通过服务端返回的当日状态判断是否需要签到
 - 你也可以随时手动触发签到
 
 ## 注意事项
 
-- 请确保每个账号的 cookies 和 API User 都是正确的
+- AnyRouter 请优先配置访问令牌；旧平台使用 cookies 时请同时确认 API User
 - 可以在 Actions 页面查看详细的运行日志
 - 支持部分账号失败，只要有账号成功签到，整个任务就不会失败
-- 报 401 错误，请重新获取 cookies，理论 1 个月失效，但有 Bug，详见 [#6](https://github.com/millylee/anyrouter-check-in/issues/6)
+- AnyRouter 报 401 时请检查令牌是否过期或撤销，403 时请检查权限；会话刷新失败可改用访问令牌或邮箱/用户名密码。若网站要求额外验证，请先在官网处理
 - 请求 200，但出现 Error 1040（08004）：Too many connections，官方数据库问题，目前已修复，但遇到几次了，详见 [#7](https://github.com/millylee/anyrouter-check-in/issues/7)
 
 ## 配置示例
 
-### 基础配置（向后兼容）
+### 基础配置
 
 假设你有两个账号需要签到，不指定 provider 时默认使用 anyrouter：
 
 ```json
 [
   {
-    "cookies": {
-      "session": "abc123session"
-    },
-    "api_user": "user123"
+    "email": "account1@example.com",
+    "password": "account1_password"
   },
   {
-    "cookies": {
-      "session": "xyz789session"
-    },
-    "api_user": "user456"
+    "email": "account2@example.com",
+    "password": "account2_password"
   }
 ]
 ```
@@ -164,10 +166,8 @@
   {
     "name": "AnyRouter 主账号",
     "provider": "anyrouter",
-    "cookies": {
-      "session": "abc123session"
-    },
-    "api_user": "user123"
+    "email": "account1@example.com",
+    "password": "account1_password"
   },
   {
     "name": "AgentRouter 备用",
@@ -231,7 +231,9 @@
 **字段说明**：
 
 - `domain` (必需)：服务商的域名
-- `login_path` (可选)：登录页面路径，默认为 `/login`（仅在 `bypass_method` 为 `"waf_cookies"` 时使用）
+- `login_path` (可选)：浏览器登录页面路径，自定义平台默认为 `/login`
+- `console_path` (可选)：浏览器登录后的验证页面，自定义平台默认为 `/console`
+- `auth_mode` (可选)：`session`（默认）或 `bearer`（新版 NewAPI 认证及签到流程）
 - `sign_in_path` (可选)：签到 API 路径，默认为 `/api/user/sign_in`
 - `user_info_path` (可选)：用户信息 API 路径，默认为 `/api/user/self`
 - `api_user_key` (可选)：API 用户标识请求头名称，默认为 `new-api-user`
@@ -258,8 +260,10 @@
 **内置配置说明**：
 
 - `anyrouter`：
+  - `login_path: "/sign-in"`、`console_path: "/profile"`
+  - `auth_mode: "bearer"`（显式访问令牌、浏览器登录获取令牌，或使用新版会话 cookies 刷新令牌）
   - `bypass_method: "waf_cookies"`（需要先获取 WAF cookies，然后执行签到）
-  - `sign_in_path: "/api/user/sign_in"`
+  - `sign_in_path: "/api/user/checkin"`（先 GET 查询 `stats.checked_in_today`，未签到时再 POST）
 - `agentrouter`：
   - `bypass_method: "waf_cookies"`（需要获取 `acw_tc`）
   - `sign_in_path: null`（查询用户信息时自动签到）

@@ -4,6 +4,7 @@ AnyRouter.top 自动签到脚本
 """
 
 import asyncio
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -202,8 +203,9 @@ async def login_with_credentials(
 		else:
 			print(f'ℹ️ {account_name}: Browser profile already logged in')
 
-		console_url = f'{provider_config.domain}/console'
-		user_profile = await verify_browser_login(page, console_url, timeout_ms)
+		console_url = f'{provider_config.domain}{provider_config.console_path}'
+		auth: dict[str, str] = {}
+		user_profile = await verify_browser_login(page, console_url, timeout_ms, auth=auth)
 		if not user_profile:
 			cookies = await context.cookies()
 			cookie_names = [c.get('name') for c in cookies if c.get('name')]
@@ -216,16 +218,21 @@ async def login_with_credentials(
 
 		cookies = await context.cookies()
 		all_cookies = {
-			cookie.get('name'): cookie.get('value') for cookie in cookies if cookie.get('name') and cookie.get('value')
+			cookie['name']: cookie['value'] for cookie in cookies if cookie.get('name') and cookie.get('value')
 		}
 		api_user = str(user_profile['id']) if user_profile.get('id') is not None else None
+		access_token = auth.get('access_token')
+		if provider_config.auth_mode == 'bearer' and not access_token:
+			print(f'❌ {account_name}: Login verification did not provide a Bearer access token')
+			await context.close()
+			return None
 
 		success_msg = f'✅ {account_name}: Login successful, got {len(all_cookies)} cookies'
 		if is_debug_enabled() and api_user:
 			success_msg += f', api_user={api_user}'
 		print(success_msg)
 		await context.close()
-		return BrowserLoginResult(cookies=all_cookies, api_user=api_user)
+		return BrowserLoginResult(cookies=all_cookies, api_user=api_user, access_token=access_token)
 
 	except Exception as e:
 		print(f'❌ {account_name}: Error during login: {e}')
@@ -289,6 +296,8 @@ async def prepare_cookies(account_name: str, provider_config, user_cookies: dict
 
 def execute_check_in(client, account_name: str, provider_config, headers: dict):
 	"""执行签到请求"""
+	if provider_config.auth_mode == 'bearer':
+		return execute_bearer_check_in(client, account_name, provider_config, headers)
 	print(f'🔗 {account_name}: Executing check-in')
 
 	checkin_headers = headers.copy()
@@ -323,6 +332,91 @@ def execute_check_in(client, account_name: str, provider_config, headers: dict):
 	else:
 		print(f'❌ {account_name}: Check-in failed - HTTP {response.status_code}')
 		return False
+
+
+def execute_bearer_check_in(client, account_name: str, provider_config, headers: dict) -> bool:
+	"""新版签到：先查询当日状态，再提交；只接受明确的服务端成功状态。"""
+	url = f'{provider_config.domain}{provider_config.sign_in_path}'
+	params = {'month': datetime.now().strftime('%Y-%m')}
+	response = client.get(url, params=params, headers=headers, timeout=30)
+	try:
+		status = response.json()
+		data = status.get('data') if isinstance(status, dict) else None
+		stats = data.get('stats') if isinstance(data, dict) else None
+		if (
+			response.status_code != 200
+			or not isinstance(status, dict)
+			or status.get('success') is not True
+			or not isinstance(data, dict)
+			or not isinstance(stats, dict)
+		):
+			print(f'❌ {account_name}: Failed to query check-in status (HTTP {response.status_code})')
+			return False
+		if data.get('enabled') is False:
+			print(f'❌ {account_name}: Check-in feature is disabled')
+			return False
+		if stats.get('checked_in_today') is True:
+			print(f'✅ {account_name}: Already checked in today')
+			return True
+		if stats.get('checked_in_today') is not False:
+			print(f'❌ {account_name}: Invalid check-in status')
+			return False
+	except ValueError:
+		print(f'❌ {account_name}: Check-in status is not JSON')
+		return False
+
+	response = client.post(url, headers=headers, timeout=30)
+	try:
+		result = response.json()
+	except ValueError:
+		print(f'❌ {account_name}: Check-in returned non-JSON response (HTTP {response.status_code})')
+		return False
+	if response.status_code == 200 and isinstance(result, dict) and result.get('success') is True:
+		print(f'✅ {account_name}: Check-in successful!')
+		return True
+	# 并发签到可能在查询后完成，重新读取权威状态，而不是依赖错误文案判成功。
+	if response.status_code in (200, 400, 409):
+		verification = client.get(url, params=params, headers=headers, timeout=30)
+		try:
+			payload = verification.json()
+			if (
+				verification.status_code == 200
+				and isinstance(payload, dict)
+				and payload.get('success') is True
+				and payload.get('data', {}).get('stats', {}).get('checked_in_today') is True
+			):
+				print(f'✅ {account_name}: Already checked in today')
+				return True
+		except (ValueError, AttributeError):
+			pass
+	print(
+		f'❌ {account_name}: Check-in failed (HTTP {response.status_code}); check /profile for verification requirements'
+	)
+	return False
+
+
+def refresh_access_token(client, account_name: str, provider_config, headers: dict) -> str | None:
+	"""使用新版会话 cookie 换取短期访问令牌，不输出认证响应。"""
+	response = client.post(f'{provider_config.domain}/api/user/auth/refresh', headers=headers, timeout=30)
+	try:
+		payload = response.json()
+		data = payload.get('data') if isinstance(payload, dict) else None
+		if (
+			response.status_code == 200
+			and isinstance(payload, dict)
+			and payload.get('success') is True
+			and isinstance(data, dict)
+		):
+			token = data.get('access_token')
+			if isinstance(token, str) and token:
+				return token
+	except ValueError:
+		pass
+	print(
+		f'❌ {account_name}: Session refresh failed (HTTP {response.status_code}). '
+		'AnyRouter legacy session cookies are no longer supported; configure access_token or email + password.'
+	)
+	return None
 
 
 def format_check_in_notification(detail: dict) -> str:
@@ -370,11 +464,21 @@ async def check_in_account(account: AccountConfig, account_index: int, app_confi
 
 	print(f'ℹ️ {account_name}: Using provider "{account.provider}" ({provider_config.domain})')
 
-	# 邮箱密码优先
-	all_cookies = None
+	# 显式访问令牌优先，其次邮箱密码，最后会话 cookies。
+	all_cookies: dict | None = None
 	resolved_api_user: str | None = None
+	access_token: str | None = None
 	auth_method = None
-	if account.has_login_credentials():
+	if account.access_token:
+		if provider_config.auth_mode != 'bearer':
+			print(f'❌ {account_name}: access_token requires a provider with auth_mode=bearer')
+			return False, None, None
+		access_token = account.access_token.strip()
+		all_cookies = {}
+		if provider_config.needs_waf_cookies():
+			return await run_browser_token_check_in(account, account_name, provider_config)
+		auth_method = 'access token'
+	elif account.has_login_credentials():
 		print(f'ℹ️ {account_name}: Attempting email/password login (priority)...')
 		assert account.email is not None and account.password is not None
 		login_result = await login_with_credentials(
@@ -387,6 +491,7 @@ async def check_in_account(account: AccountConfig, account_index: int, app_confi
 		if login_result:
 			all_cookies = login_result.cookies
 			resolved_api_user = login_result.api_user
+			access_token = login_result.access_token
 			auth_method = 'email/password'
 		else:
 			print(f'❌ {account_name}: Email/password login failed, will not use stale session cookies')
@@ -399,19 +504,82 @@ async def check_in_account(account: AccountConfig, account_index: int, app_confi
 		all_cookies = await prepare_cookies(account_name, provider_config, user_cookies)
 		auth_method = 'session cookies'
 
-	if not all_cookies:
+	if not all_cookies and not access_token:
 		return False, None, None
 
 	print(f'🔑 {account_name}: Using auth method -> {auth_method}')
 
 	return run_check_in_requests(
-		all_cookies,
+		all_cookies or {},
 		account,
 		account_name,
 		provider_config,
 		api_user_override=resolved_api_user,
+		access_token=access_token,
 		use_proxy=provider_config.use_proxy,
 	)
+
+
+class BrowserFetchTransport(httpx.BaseTransport):
+	"""在同一浏览器会话中发送 API 请求，保留 WAF 所需的连接环境。"""
+
+	def __init__(self, page, loop):
+		self.page = page
+		self.loop = loop
+
+	def handle_request(self, request: httpx.Request) -> httpx.Response:
+		async def fetch():
+			return await self.page.evaluate(
+				"""async ({url, method, headers}) => {
+					const response = await fetch(url, {
+						method, headers, credentials: 'include', redirect: 'error',
+						signal: AbortSignal.timeout(30000)
+					});
+					return {status: response.status, body: await response.text(),
+						contentType: response.headers.get('content-type') || ''};
+				}""",
+				{
+					'url': str(request.url),
+					'method': request.method,
+					'headers': {k: v for k, v in request.headers.items() if k.lower() in ('authorization', 'accept')},
+				},
+			)
+
+		future = asyncio.run_coroutine_threadsafe(fetch(), self.loop)
+		try:
+			result = future.result(timeout=35)
+		except concurrent.futures.TimeoutError:
+			future.cancel()
+			raise httpx.ReadTimeout('Browser API request timed out', request=request) from None
+		return httpx.Response(result['status'], text=result['body'], headers={'content-type': result['contentType']})
+
+
+async def run_browser_token_check_in(account: AccountConfig, account_name: str, provider_config):
+	"""访问令牌无需账号登录，在通过 WAF 的浏览器内完成签到。"""
+	browser = None
+	try:
+		print(f'🔑 {account_name}: Using access token in browser session')
+		browser = await launch_async(headless=True, proxy=get_playwright_proxy(use_proxy=provider_config.use_proxy))
+		page = await browser.new_page()
+		await prepare_browser_page(page)
+		await page.goto(f'{provider_config.domain}{provider_config.login_path}', wait_until='domcontentloaded')
+		await wait_for_waf_ready(page)
+		transport = BrowserFetchTransport(page, asyncio.get_running_loop())
+		return await asyncio.to_thread(
+			run_check_in_requests,
+			{},
+			account,
+			account_name,
+			provider_config,
+			access_token=account.access_token,
+			transport=transport,
+		)
+	except Exception:
+		print(f'❌ {account_name}: Browser token check-in failed; check network and WAF requirements')
+		return False, None, None
+	finally:
+		if browser is not None:
+			await browser.close()
 
 
 def run_check_in_requests(
@@ -421,11 +589,16 @@ def run_check_in_requests(
 	provider_config,
 	*,
 	api_user_override: str | None = None,
+	access_token: str | None = None,
 	use_proxy: bool = False,
+	transport: httpx.BaseTransport | None = None,
 ) -> tuple[bool, dict | None, dict | None]:
 	"""执行 HTTP 签到请求（同步，避免在 async 上下文中使用阻塞 httpx）。"""
 	try:
 		client_kwargs: dict = {'http2': True, 'timeout': 30.0}
+		if transport is not None:
+			client_kwargs['transport'] = transport
+			client_kwargs['trust_env'] = False
 		proxy_url = get_proxy_server(use_proxy=use_proxy)
 		if proxy_url:
 			client_kwargs['proxy'] = proxy_url
@@ -453,7 +626,12 @@ def run_check_in_requests(
 			}
 
 			api_user = api_user_override or account.api_user
-			if api_user:
+			if provider_config.auth_mode == 'bearer':
+				access_token = access_token or refresh_access_token(client, account_name, provider_config, headers)
+				if not access_token:
+					return False, None, None
+				headers['Authorization'] = f'Bearer {access_token}'
+			elif api_user:
 				headers[provider_config.api_user_key] = api_user
 
 			user_info_url = f'{provider_config.domain}{provider_config.user_info_path}'
@@ -462,6 +640,8 @@ def run_check_in_requests(
 				print(user_info_before['display'])
 			elif user_info_before:
 				print(user_info_before.get('error', 'Unknown error'))
+			if provider_config.auth_mode == 'bearer' and not user_info_before.get('success'):
+				return False, user_info_before, None
 
 			if provider_config.needs_manual_check_in():
 				success = execute_check_in(client, account_name, provider_config, headers)

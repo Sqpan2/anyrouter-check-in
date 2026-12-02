@@ -5,7 +5,7 @@
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, List, Literal
 
 
@@ -23,6 +23,8 @@ class ProviderConfig:
 	waf_cookie_names: List[str] | None = None
 	use_proxy: bool = False
 	persist_profile: bool = False
+	auth_mode: Literal['session', 'bearer'] = 'session'
+	console_path: str = '/console'
 
 	def __post_init__(self):
 		required_waf_cookies = set()
@@ -61,6 +63,8 @@ class ProviderConfig:
 			waf_cookie_names=data.get('waf_cookie_names', defaults.waf_cookie_names if defaults else None),
 			use_proxy=data.get('use_proxy', default_use_proxy),
 			persist_profile=data.get('persist_profile', default_persist_profile),
+			auth_mode=data.get('auth_mode', defaults.auth_mode if defaults else 'session'),
+			console_path=data.get('console_path', defaults.console_path if defaults else '/console'),
 		)
 
 	def needs_waf_cookies(self) -> bool:
@@ -85,14 +89,16 @@ class AppConfig:
 			'anyrouter': ProviderConfig(
 				name='anyrouter',
 				domain='https://anyrouter.top',
-				login_path='/login',
-				sign_in_path='/api/user/sign_in',
+				login_path='/sign-in',
+				sign_in_path='/api/user/checkin',
 				user_info_path='/api/user/self',
 				api_user_key='new-api-user',
 				bypass_method='waf_cookies',
 				waf_cookie_names=['acw_tc', 'cdn_sec_tc', 'acw_sc__v2'],
 				use_proxy=False,
 				persist_profile=True,
+				auth_mode='bearer',
+				console_path='/profile',
 			),
 			'agentrouter': ProviderConfig(
 				name='agentrouter',
@@ -147,12 +153,13 @@ class AppConfig:
 class AccountConfig:
 	"""账号配置"""
 
-	cookies: dict | str | None
+	cookies: dict | str | None = None
 	api_user: str | None = None
 	provider: str = 'anyrouter'
 	name: str | None = None
 	email: str | None = None
 	password: str | None = None
+	access_token: str | None = field(default=None, repr=False)
 
 	@classmethod
 	def from_dict(cls, data: dict, index: int) -> 'AccountConfig':
@@ -167,6 +174,7 @@ class AccountConfig:
 			name=name if name else None,
 			email=data.get('email'),
 			password=data.get('password'),
+			access_token=data['access_token'].strip() if isinstance(data.get('access_token'), str) else None,
 		)
 
 	def has_login_credentials(self) -> bool:
@@ -203,9 +211,19 @@ def load_accounts_config() -> list[AccountConfig] | None:
 				print(f'ERROR: Account {i + 1} configuration format is incorrect')
 				return None
 
+			if 'access_token' in account_dict and (
+				not isinstance(account_dict['access_token'], str) or not account_dict['access_token'].strip()
+			):
+				print(f'ERROR: Account {i + 1} access_token must be a non-empty string')
+				return None
+
 			if 'api_user' not in account_dict:
 				has_login = account_dict.get('email') and account_dict.get('password')
-				if not has_login:
+				if (
+					not has_login
+					and not account_dict.get('access_token')
+					and account_dict.get('provider', 'anyrouter') != 'anyrouter'
+				):
 					print(
 						f'ERROR: Account {i + 1} missing required field (api_user) - only email+password login can omit it'
 					)
@@ -214,8 +232,8 @@ def load_accounts_config() -> list[AccountConfig] | None:
 			has_cookies = 'cookies' in account_dict and account_dict['cookies']
 			has_login = account_dict.get('email') and account_dict.get('password')
 
-			if not has_cookies and not has_login:
-				print(f'ERROR: Account {i + 1} must have either cookies or email+password')
+			if not has_cookies and not has_login and not account_dict.get('access_token'):
+				print(f'ERROR: Account {i + 1} must have access_token, cookies or email+password')
 				return None
 
 			if 'name' in account_dict and not account_dict['name']:

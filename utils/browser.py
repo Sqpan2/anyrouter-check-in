@@ -6,10 +6,11 @@ import asyncio
 import os
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, cast
+from urllib.parse import urlsplit
 
 from utils.debug import debug_print, is_debug_enabled
 from utils.popups import dismiss_popups, setup_popup_guard
@@ -79,7 +80,8 @@ _SITE_READY_JS = f"""() => {{
 		const rect = wafBlockers.getBoundingClientRect?.();
 		if (rect && rect.width > 0 && rect.height > 0) return false;
 	}}
-	if (/\\/login/.test(location.pathname)) {{
+	if (/\\/(login|sign-in)/.test(location.pathname)) {{
+		if (countVisible('input[name="username"]') > 0) return true;
 		return countVisible('.semi-card') > 0 || countVisible('#username') > 0 || countVisible('button') >= 2;
 	}}
 	return countVisible('a') > 0 || countVisible('button') > 0;
@@ -90,7 +92,7 @@ _LOGIN_SHELL_READY_JS = f"""() => {{
 	const text = document.body?.innerText || '';
 	const blocked = /请进行验证|为了更好的访问体验|访问受限|Access denied|verify you are human/i.test(text);
 	if (blocked) return false;
-	return countVisible('.semi-card') > 0 || countVisible('#username') > 0 || countVisible('button') >= 2;
+	return countVisible('input[name="username"]') > 0 || countVisible('.semi-card') > 0 || countVisible('#username') > 0 || countVisible('button') >= 2;
 }}"""
 
 _OPEN_EMAIL_FORM_JS = """() => {
@@ -143,6 +145,7 @@ _OPEN_EMAIL_FORM_JS = """() => {
 class BrowserLoginResult:
 	cookies: dict[str, str]
 	api_user: str | None = None
+	access_token: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -225,14 +228,14 @@ async def launch_login_context(settings: BrowserLoginSettings, *, use_proxy: boo
 		from cloakbrowser import launch_persistent_context_async
 
 		settings.profile_dir.mkdir(parents=True, exist_ok=True)
-		return await launch_persistent_context_async(str(settings.profile_dir), **launch_kwargs)
+		return cast('BrowserContext', await launch_persistent_context_async(str(settings.profile_dir), **launch_kwargs))
 
 	from cloakbrowser import launch_async
 
 	context_kwargs = {'viewport': launch_kwargs.pop('viewport')}
 	browser = await launch_async(**launch_kwargs)
 	context = await browser.new_context(**context_kwargs)
-	return _EphemeralBrowserContext(context, browser)
+	return cast('BrowserContext', _EphemeralBrowserContext(context, browser))
 
 
 def get_screenshot_dir() -> Path:
@@ -295,7 +298,9 @@ async def wait_for_site_ready(page: Page, timeout_ms: int = WAF_READY_TIMEOUT_MS
 		print(f'ℹ️ Dismissed {closed} popup dialog(s)')
 
 
-async def _wait_for_optional_load_state(page: Page, state: str, timeout_ms: int) -> bool:
+async def _wait_for_optional_load_state(
+	page: Page, state: Literal['domcontentloaded', 'load', 'networkidle'], timeout_ms: int
+) -> bool:
 	try:
 		await page.wait_for_load_state(state, timeout=timeout_ms)
 		return True
@@ -384,7 +389,7 @@ def _extract_user_profile(payload: object) -> dict | None:
 
 
 async def _parse_user_self_response(response) -> dict | None:
-	if USER_SELF_API_SUFFIX not in response.url or response.status != 200:
+	if urlsplit(response.url).path != USER_SELF_API_SUFFIX or response.status != 200:
 		return None
 	try:
 		payload = await response.json()
@@ -394,12 +399,12 @@ async def _parse_user_self_response(response) -> dict | None:
 
 
 async def is_logged_in(page: Page) -> bool:
-	"""快速判断：是否在 /console，或仍停留在登录页。"""
+	"""快速判断：是否进入已登录页面，或仍停留在登录页。"""
 	url = page.url.lower()
-	if CONSOLE_PATH in url:
-		return True
 	if '/login' in url or '/signin' in url or '/sign-in' in url:
 		return False
+	if urlsplit(url).path.startswith(('/console', '/dashboard', '/wallet', '/profile')):
+		return True
 
 	try:
 		if await page.locator('.semi-card button:has(.semi-icon-mail)').first.is_visible():
@@ -427,8 +432,10 @@ async def wait_for_logged_in(page: Page, timeout_ms: int = SESSION_WAIT_TIMEOUT_
 	return False
 
 
-async def verify_browser_login(page: Page, console_url: str, timeout_ms: int) -> dict | None:
-	"""跳转 /console 并拦截 /api/user/self，用浏览器会话确认登录用户。"""
+async def verify_browser_login(
+	page: Page, console_url: str, timeout_ms: int, *, auth: dict[str, str] | None = None
+) -> dict | None:
+	"""跳转验证页面并拦截同源 /api/user/self，确认用户并提取访问令牌。"""
 	verify_timeout = min(timeout_ms, SESSION_WAIT_TIMEOUT_MS)
 	captured_profile: dict | None = None
 	verified = asyncio.Event()
@@ -438,7 +445,13 @@ async def verify_browser_login(page: Page, console_url: str, timeout_ms: int) ->
 		if captured_profile is not None:
 			return
 		profile = await _parse_user_self_response(response)
-		if profile:
+		response_url = urlsplit(response.url)
+		console_origin = urlsplit(console_url)
+		if profile and (response_url.scheme, response_url.netloc) == (console_origin.scheme, console_origin.netloc):
+			if auth is not None:
+				authorization = response.request.headers.get('authorization', '')
+				if authorization.startswith('Bearer '):
+					auth['access_token'] = authorization.removeprefix('Bearer ')
 			captured_profile = profile
 			verified.set()
 
@@ -739,6 +752,9 @@ async def fill_email_credentials(page: Page, email: str, password: str, timeout_
 
 async def submit_login_form(page: Page, timeout_ms: int) -> None:
 	action_timeout = min(timeout_ms, FORM_ACTION_TIMEOUT_MS)
+	consent = page.locator('#legal-consent').first
+	if await consent.is_visible() and not await consent.is_checked():
+		await consent.check(timeout=action_timeout)
 	submit = await _first_visible_locator(page, SUBMIT_SELECTORS)
 	if not submit:
 		for selector in SUBMIT_SELECTORS:
