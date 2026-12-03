@@ -436,10 +436,10 @@ def format_check_in_notification(detail: dict) -> str:
 		return format_sub2api_notification(detail['name'], detail['before'], detail['after'])
 	lines = [
 		f'📝 {detail["name"]}',
-		'  ━━━━━━━━━━',
+		'  ━━━━━━━━━━━━━━━━━',
 		f'  签到前: 余额 ${detail["before_quota"]:.2f}',
 		f'  签到后: 余额 ${detail["after_quota"]:.2f}',
-		'  ━━━━━━━━━━',
+		'  ━━━━━━━━━━━━━━━━━',
 	]
 
 	has_reward = detail['check_in_reward'] != 0
