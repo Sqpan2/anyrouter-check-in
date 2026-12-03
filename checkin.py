@@ -431,15 +431,13 @@ def refresh_access_token(client, account_name: str, provider_config, headers: di
 
 
 def format_check_in_notification(detail: dict) -> str:
-	"""格式化精简签到通知，减少手机端长行和重复信息。"""
+	"""格式化账号完整内容，外层统一添加账号之间的分隔线。"""
 	if detail.get('type') == 'sub2api':
 		return format_sub2api_notification(detail['name'], detail['before'], detail['after'])
 	lines = [
 		f'📝 {detail["name"]}',
-		'  ━━━━━━━━━━━━━━━━━',
 		f'  签到前: 余额 ${detail["before_quota"]:.2f}',
 		f'  签到后: 余额 ${detail["after_quota"]:.2f}',
-		'  ━━━━━━━━━━━━━━━━━',
 	]
 
 	has_reward = detail['check_in_reward'] != 0
@@ -830,7 +828,10 @@ async def main():
 
 		time_info = f'📅 Execution time: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}'
 
-		notify_content = '\n\n'.join([time_info, '\n'.join(notification_content), '\n'.join(summary)])
+		separator = '  ━━━━━━━━━━━━━━━━━'
+		account_content = f'\n{separator}\n'.join(notification_content)
+		account_content = f'{separator}\n{account_content}\n{separator}'
+		notify_content = '\n\n'.join([time_info, account_content, '\n'.join(summary)])
 		screenshot_paths = take_pending_screenshots() if is_debug_enabled() else []
 		if screenshot_paths:
 			github_run_id = os.getenv('GITHUB_RUN_ID', '').strip()

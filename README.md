@@ -221,7 +221,7 @@ GitHub Actions 将这个 JSON 数组填入 `production` 环境的 `ANYROUTER_ACC
 | `chatflows` | `https://ai.chatflowsai.com` | `chatflows`，`/api/checkin` | 单余额 |
 | `qingxiang` | `https://gogo.aiqingxiang.xyz` | `single_balance`，`/api/v1/check-in` | 单余额 |
 
-ChatflowsAI 每天北京时间 12:00 重置，程序以接口返回的当前周期状态判断是否需要签到。轻享AI 以接口的 `checked_in_today` 判断，不触发付费补签。奖励只读取签到接口返回值，接口未返回金额时不会根据余额差推算。林夕通知分别显示普通余额和免费余额；两个单余额站点仅显示签到前后余额，横线保持 17 个字符。其他 sub2api 分支需确认接口兼容后才能使用。
+ChatflowsAI 每天北京时间 12:00 重置，程序以接口返回的当前周期状态判断是否需要签到。轻享AI 以接口的 `checked_in_today` 判断，不触发付费补签。奖励只读取签到接口返回值，接口未返回金额时不会根据余额差推算。林夕通知分别显示普通余额和免费余额；两个单余额站点仅显示签到前后余额。通知使用 17 个字符的横线分隔完整账号内容，账号名、余额和签到状态均包含在横线之间，相邻账号共用一条横线。其他 sub2api 分支需确认接口兼容后才能使用。
 
 兼容该协议的其他站点可配置 `PROVIDERS`，并在账号中引用对应名称：
 

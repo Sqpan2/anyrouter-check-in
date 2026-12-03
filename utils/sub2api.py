@@ -163,7 +163,7 @@ def run_check_in(
 
 
 def format_check_in_notification(name: str, before: dict, after: dict) -> str:
-	"""按余额池显示签到结果，使用服务端奖励，避免将余额差误认为奖励。"""
+	"""按余额协议显示账号完整结果，分隔线由通知外层统一添加。"""
 	if 'free_balance' in after:
 		lines = [
 			f'📝 {name}',
@@ -173,10 +173,8 @@ def format_check_in_notification(name: str, before: dict, after: dict) -> str:
 	else:
 		lines = [
 			f'📝 {name}',
-			'  ━━━━━━━━━━━━━━━━━',
 			f'  签到前: 余额 ${before["paid_balance"]:.2f}',
 			f'  签到后: 余额 ${after["paid_balance"]:.2f}',
-			'  ━━━━━━━━━━━━━━━━━',
 		]
 	if after['already_checked_in']:
 		lines.append('  今日已签到')
