@@ -38,11 +38,11 @@ uv run python -m cloakbrowser install
 
 ### 配置环境变量
 
-创建 `.env` 文件并配置测试账号信息：
+参考 [`.env.example`](.env.example) 创建 `.env` 文件。AnyRouter 使用 `access_token`，其他内置站点使用邮箱密码：
 
 ```bash
 # 示例配置（注意：JSON 必须是单行格式）
-ANYROUTER_ACCOUNTS=[{"name":"测试账号","email":"your@email.com","password":"your_password"}]
+ANYROUTER_ACCOUNTS=[{"name":"AnyRouter 测试账号","access_token":"nap_your_access_token"},{"name":"AgentRouter 测试账号","provider":"agentrouter","email":"your_email@example.com","password":"your_password"}]
 ```
 
 ### 安装 pre-commit 钩子
