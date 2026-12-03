@@ -7,7 +7,7 @@
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![License](https://img.shields.io/github/license/millylee/anyrouter-check-in)](LICENSE)
 
-多平台多账号自动签到，理论上支持所有 NewAPI、OneAPI 平台，目前内置支持 Any Router 与 Agent Router，其它可根据文档进行摸索配置。
+多平台多账号自动签到，支持 NewAPI、OneAPI 及部分 sub2api 分支，目前内置支持 AnyRouter、AgentRouter、林夕、ChatflowsAI 与轻享AI，其它可根据文档进行摸索配置。
 
 推荐搭配使用[Auo](https://github.com/millylee/auo)，支持任意 Claude Code Token 切换的工具。
 
@@ -96,7 +96,7 @@ AgentRouter 等使用旧版会话认证的平台，也可继续配置：
 
 - 如果未提供 `provider` 字段，默认使用 `anyrouter`（向后兼容）
 - 如果未提供 `name` 字段，会使用 `Account 1`、`Account 2` 等默认名称
-- `anyrouter`、`agentrouter` 与 `linxi` 的站点配置已内置，无需设置 `PROVIDERS`；账号的 `provider` 默认是 `anyrouter`，其他站点需要显式指定
+- `anyrouter`、`agentrouter`、`linxi`、`chatflows` 与 `qingxiang` 的站点配置已内置，无需设置 `PROVIDERS`；账号的 `provider` 默认是 `anyrouter`，其他站点需要显式指定
 
 以下 session cookies 与 api_user 获取步骤仅适用于 AgentRouter 等旧版平台。
 
@@ -182,9 +182,9 @@ AgentRouter 等使用旧版会话认证的平台，也可继续配置：
 
 ## 自定义 Provider 配置（可选）
 
-默认情况下，`anyrouter`、`agentrouter`、`linxi` 已内置配置，无需额外设置。如果你需要使用其他服务商，可以通过环境变量 `PROVIDERS` 配置：
+默认情况下，`anyrouter`、`agentrouter`、`linxi`、`chatflows`、`qingxiang` 已内置配置，无需额外设置。如果你需要使用其他服务商，可以通过环境变量 `PROVIDERS` 配置：
 
-### Linxi（sub2api）账号配置
+### 林夕、ChatflowsAI、轻享AI（sub2api）账号配置
 
 在 `ANYROUTER_ACCOUNTS` 中加入以下账号即可，也可以与 AnyRouter、AgentRouter 账号放在同一个数组中：
 
@@ -195,15 +195,33 @@ AgentRouter 等使用旧版会话认证的平台，也可继续配置：
     "provider": "linxi",
     "email": "your_email@example.com",
     "password": "your_password"
+  },
+  {
+    "name": "ChatflowsAI",
+    "provider": "chatflows",
+    "email": "your_email@example.com",
+    "password": "your_password"
+  },
+  {
+    "name": "轻享AI",
+    "provider": "qingxiang",
+    "email": "your_email@example.com",
+    "password": "your_password"
   }
 ]
 ```
 
 GitHub Actions 将这个 JSON 数组填入 `production` 环境的 `ANYROUTER_ACCOUNTS` Secret。本地 `.env` 写成 `ANYROUTER_ACCOUNTS=[{"name":"Linxi","provider":"linxi","email":"your_email@example.com","password":"your_password"}]`。
 
-Linxi 内置域名为 `https://k40.shengqainbang.cn`，通过 API 登录获取 Bearer 令牌，无需 cookies 或 `api_user`。也支持账号配置 `access_token`（优先于邮箱密码），但登录令牌有效期较短，定时任务推荐邮箱密码。程序先查询当日签到状态，未签到时提交一次并回读状态确认；遇到登录验证码、双因素认证或签到 Turnstile 时会提示失败，需要到网页处理。
+三个站均通过 API 登录获取 Bearer 令牌，无需 cookies 或 `api_user`。也支持账号配置 `access_token`（优先于邮箱密码），但登录令牌有效期较短，定时任务推荐邮箱密码。程序先查询签到状态，未签到时提交一次并回读状态确认；遇到登录验证码、双因素认证或签到 Turnstile 时会提示失败，需要到网页处理。
 
-通知分别显示普通余额和免费余额；奖励使用签到接口返回值，接口未返回金额时不会根据余额差推算。当前支持 Linxi 的余额池签到协议，其他 sub2api 分支需确认接口兼容后才能使用。
+| provider | 站点 | 签到协议 | 余额 |
+| --- | --- | --- | --- |
+| `linxi` | `https://k40.shengqainbang.cn` | `balance_pool`，`/api/v1/check-in` | 普通余额与免费余额 |
+| `chatflows` | `https://ai.chatflowsai.com` | `chatflows`，`/api/checkin` | 单余额 |
+| `qingxiang` | `https://gogo.aiqingxiang.xyz` | `single_balance`，`/api/v1/check-in` | 单余额 |
+
+ChatflowsAI 每天北京时间 12:00 重置，程序以接口返回的当前周期状态判断是否需要签到。轻享AI 以接口的 `checked_in_today` 判断，不触发付费补签。奖励只读取签到接口返回值，接口未返回金额时不会根据余额差推算。林夕通知分别显示普通余额和免费余额；两个单余额站点仅显示签到前后余额，横线保持 17 个字符。其他 sub2api 分支需确认接口兼容后才能使用。
 
 兼容该协议的其他站点可配置 `PROVIDERS`，并在账号中引用对应名称：
 
@@ -256,7 +274,7 @@ Linxi 内置域名为 `https://k40.shengqainbang.cn`，通过 API 登录获取 B
 - 不设置或设置为 `null`：直接使用用户提供的 cookies 进行请求（适合无 WAF 保护的网站）
 - 设置为 `"waf_cookies"`：使用 CloakBrowser 打开浏览器获取 WAF cookies 后再进行请求（适合有 WAF 保护的网站）
 
-> 注：`anyrouter`、`agentrouter` 和 `linxi` 已内置默认配置，无需在 `PROVIDERS` 中配置
+> 注：`anyrouter`、`agentrouter`、`linxi`、`chatflows` 和 `qingxiang` 已内置默认配置，无需在 `PROVIDERS` 中配置
 
 ### 在 GitHub Actions 中配置
 
@@ -273,6 +291,7 @@ Linxi 内置域名为 `https://k40.shengqainbang.cn`，通过 API 登录获取 B
 - `auth_mode` (可选)：`session`（默认）或 `bearer`（新版 NewAPI 认证及签到流程）
 - `sign_in_path` (可选)：签到 API 路径，默认为 `/api/user/sign_in`
 - `user_info_path` (可选)：用户信息 API 路径，默认为 `/api/user/self`
+- `sub2api_protocol` (可选)：sub2api 分支协议，默认 `balance_pool`（林夕）；`single_balance` 对应轻享AI，`chatflows` 对应 ChatflowsAI。应在确认接口兼容后选用，路径仍需按站点配置
 - `api_user_key` (可选)：API 用户标识请求头名称，默认为 `new-api-user`
 - `bypass_method` (可选)：WAF 绕过方法
   - `"waf_cookies"`：使用 CloakBrowser 打开浏览器获取 WAF cookies 后再执行签到
@@ -310,10 +329,19 @@ Linxi 内置域名为 `https://k40.shengqainbang.cn`，通过 API 登录获取 B
   - `login_api_path: "/api/v1/auth/login"`、`user_info_path: "/api/v1/auth/me"`
   - `sign_in_status_path: "/api/v1/check-in/status"`、`sign_in_path: "/api/v1/check-in"`
   - `use_proxy: false`，无需浏览器或 WAF cookies
+- `chatflows`：
+  - `type: "sub2api"`、`auth_mode: "bearer"`、`sub2api_protocol: "chatflows"`
+  - `login_api_path: "/api/v1/auth/login"`、`user_info_path: "/api/v1/auth/me"`
+  - `sign_in_status_path: "/api/checkin/status"`、`sign_in_path: "/api/checkin"`
+  - `use_proxy: false`，无需浏览器或 WAF cookies
+- `qingxiang`：
+  - `type: "sub2api"`、`auth_mode: "bearer"`、`sub2api_protocol: "single_balance"`
+  - 登录、用户信息与签到路径同林夕；单余额，签到请求无需验证码字段
+  - `use_proxy: false`，无需浏览器或 WAF cookies
 
 **重要提示**：
 
-- `PROVIDERS` 是可选的，不配置则使用内置的 `anyrouter`、`agentrouter` 和 `linxi`
+- `PROVIDERS` 是可选的，不配置则使用内置的 `anyrouter`、`agentrouter`、`linxi`、`chatflows` 和 `qingxiang`
 - 自定义的 provider 配置会覆盖同名的默认配置
 
 ## 代理配置（可选）

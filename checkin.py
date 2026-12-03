@@ -740,7 +740,7 @@ async def main():
 				if 'free_balance' in user_info_after:
 					current_balances[account_key]['free_balance'] = user_info_after['free_balance']
 
-				if user_info_before and user_info_before.get('success') and 'free_balance' in user_info_after:
+				if user_info_before and user_info_before.get('success') and user_info_after.get('type') == 'sub2api':
 					account_check_in_details[account_key] = {
 						'name': account.get_display_name(i),
 						'type': 'sub2api',

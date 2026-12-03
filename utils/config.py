@@ -28,6 +28,7 @@ class ProviderConfig:
 	type: Literal['newapi', 'sub2api'] = 'newapi'
 	login_api_path: str = '/api/v1/auth/login'
 	sign_in_status_path: str = '/api/v1/check-in/status'
+	sub2api_protocol: Literal['balance_pool', 'single_balance', 'chatflows'] = 'balance_pool'
 
 	def __post_init__(self):
 		required_waf_cookies = set()
@@ -73,6 +74,7 @@ class ProviderConfig:
 			sign_in_status_path=data.get(
 				'sign_in_status_path', defaults.sign_in_status_path if defaults else '/api/v1/check-in/status'
 			),
+			sub2api_protocol=data.get('sub2api_protocol', defaults.sub2api_protocol if defaults else 'balance_pool'),
 		)
 
 	def needs_waf_cookies(self) -> bool:
@@ -129,6 +131,26 @@ class AppConfig:
 				user_info_path='/api/v1/auth/me',
 				sign_in_status_path='/api/v1/check-in/status',
 				sign_in_path='/api/v1/check-in',
+			),
+			'chatflows': ProviderConfig(
+				name='chatflows',
+				type='sub2api',
+				domain='https://ai.chatflowsai.com',
+				auth_mode='bearer',
+				user_info_path='/api/v1/auth/me',
+				sign_in_status_path='/api/checkin/status',
+				sign_in_path='/api/checkin',
+				sub2api_protocol='chatflows',
+			),
+			'qingxiang': ProviderConfig(
+				name='qingxiang',
+				type='sub2api',
+				domain='https://gogo.aiqingxiang.xyz',
+				auth_mode='bearer',
+				user_info_path='/api/v1/auth/me',
+				sign_in_status_path='/api/v1/check-in/status',
+				sign_in_path='/api/v1/check-in',
+				sub2api_protocol='single_balance',
 			),
 		}
 

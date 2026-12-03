@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Linxi 等余额池协议 sub2api 站点的 API 登录与每日签到。"""
+"""Linxi、ChatflowsAI 和轻享AI 等 sub2api 站点的 API 登录与签到。"""
 
 import math
 
@@ -37,12 +37,22 @@ def read_amount(value) -> float:
 
 
 def get_user_info(client: httpx.Client, provider: ProviderConfig) -> dict:
-	"""读取普通与免费余额；接口未提供累计消耗时保留未知状态。"""
+	"""按协议读取单余额或余额池；接口未提供累计消耗时保留未知状态。"""
 	data = request_data(client, 'GET', provider.user_info_path)
 	paid = read_amount(data.get('balance'))
+	if provider.sub2api_protocol in ('single_balance', 'chatflows'):
+		return {
+			'success': True,
+			'type': 'sub2api',
+			'quota': paid,
+			'used_quota': None,
+			'paid_balance': paid,
+			'display': f'💰 余额: ${paid:.2f}',
+		}
 	free = read_amount(data.get('free_balance'))
 	return {
 		'success': True,
+		'type': 'sub2api',
 		'quota': paid + free,
 		'used_quota': None,
 		'paid_balance': paid,
@@ -54,6 +64,14 @@ def get_user_info(client: httpx.Client, provider: ProviderConfig) -> dict:
 def get_check_in_status(client: httpx.Client, provider: ProviderConfig) -> dict:
 	"""读取并校验当日签到状态，未知状态不能触发签到。"""
 	status = request_data(client, 'GET', provider.sign_in_status_path)
+	if provider.sub2api_protocol == 'chatflows':
+		if (
+			not isinstance(status.get('can_checkin'), bool)
+			or not isinstance(status.get('checked_in'), bool)
+			or status['can_checkin'] == status['checked_in']
+		):
+			raise ValueError('Invalid ChatflowsAI check-in status')
+		return {**status, 'enabled': True, 'checked_in_today': status['checked_in']}
 	if not isinstance(status.get('enabled'), bool) or not isinstance(status.get('checked_in_today'), bool):
 		raise ValueError('Invalid check-in status')
 	return status
@@ -65,6 +83,8 @@ def run_check_in(
 	"""使用令牌或邮箱密码签到一次，并用状态回读确认结果，不重试提交。"""
 	before = None
 	try:
+		if provider.sub2api_protocol not in ('balance_pool', 'single_balance', 'chatflows'):
+			raise ValueError('Unsupported sub2api protocol')
 		proxy = get_proxy_server(use_proxy=provider.use_proxy)
 		if provider.use_proxy and not proxy:
 			print(f'⚠️ {account_name}: Provider requires proxy but CHECKIN_PROXY_URL is not set')
@@ -97,15 +117,19 @@ def run_check_in(
 			if not already_checked:
 				if not status['enabled']:
 					raise ValueError('Check-in feature is disabled')
-				if status.get('turnstile_required') is not False:
+				captcha_required = status.get('turnstile_required')
+				if captcha_required is not False and (
+					provider.sub2api_protocol == 'balance_pool' or captcha_required is not None
+				):
 					raise ValueError(
 						'Check-in requires CAPTCHA or its requirement is unknown; complete it on the website'
 					)
 				if not provider.sign_in_path:
 					raise ValueError('sub2api requires sign_in_path')
 				try:
-					# 仅在无需验证码时提交；空值是接口约定，不是硬编码凭据。
-					result = request_data(client, 'POST', provider.sign_in_path, json={'turnstile_token': ''})  # nosec B105
+					# 两个单余额协议的原生页面提交空请求；余额池协议需要空验证码字段。
+					kwargs = {'json': {'turnstile_token': ''}} if provider.sub2api_protocol == 'balance_pool' else {}  # nosec B105
+					result = request_data(client, 'POST', provider.sign_in_path, **kwargs)
 				except (httpx.HTTPError, ValueError):
 					# 请求可能已送达，回读状态确认；禁止盲目重试签到。
 					result = {}
@@ -113,11 +137,16 @@ def run_check_in(
 				if not verified['checked_in_today']:
 					raise ValueError('Check-in was not confirmed by status readback')
 				already_checked = result.get('already_checked_in') is True
-				pool = result.get('today_pool')
+				pool = result.get('today_pool') if provider.sub2api_protocol == 'balance_pool' else 'paid'
 				if already_checked:
 					reward = 0.0
-				elif result.get('already_checked_in') is False and pool in ('free', 'paid'):
-					amount = result.get('reward_amount')
+				elif (
+					result.get('already_checked_in') is False or provider.sub2api_protocol == 'chatflows'
+				) and pool in (
+					'free',
+					'paid',
+				):
+					amount = result.get('amount' if provider.sub2api_protocol == 'chatflows' else 'reward_amount')
 					if isinstance(amount, (int, float)) and not isinstance(amount, bool):
 						if math.isfinite(amount) and amount >= 0:
 							reward = float(amount)
@@ -135,16 +164,26 @@ def run_check_in(
 
 def format_check_in_notification(name: str, before: dict, after: dict) -> str:
 	"""按余额池显示签到结果，使用服务端奖励，避免将余额差误认为奖励。"""
-	lines = [
-		f'📝 {name}',
-		f'  签到前: 普通余额 ${before["paid_balance"]:.2f} | 免费余额 ${before["free_balance"]:.2f}',
-		f'  签到后: 普通余额 ${after["paid_balance"]:.2f} | 免费余额 ${after["free_balance"]:.2f}',
-	]
+	if 'free_balance' in after:
+		lines = [
+			f'📝 {name}',
+			f'  签到前: 普通余额 ${before["paid_balance"]:.2f} | 免费余额 ${before["free_balance"]:.2f}',
+			f'  签到后: 普通余额 ${after["paid_balance"]:.2f} | 免费余额 ${after["free_balance"]:.2f}',
+		]
+	else:
+		lines = [
+			f'📝 {name}',
+			'  ━━━━━━━━━━━━━━━━━',
+			f'  签到前: 余额 ${before["paid_balance"]:.2f}',
+			f'  签到后: 余额 ${after["paid_balance"]:.2f}',
+			'  ━━━━━━━━━━━━━━━━━',
+		]
 	if after['already_checked_in']:
 		lines.append('  今日已签到')
 	elif after['check_in_reward'] is not None:
-		pool = '免费余额' if after['reward_pool'] == 'free' else '普通余额'
-		lines.append(f'  签到获得: +${after["check_in_reward"]:.2f}（{pool}）')
+		if 'free_balance' in after:
+			pool = '免费余额' if after['reward_pool'] == 'free' else '普通余额'
+			lines.append(f'  签到获得: +${after["check_in_reward"]:.2f}（{pool}）')
 	else:
 		lines.append('  签到状态已确认，奖励金额未返回')
 	return '\n'.join(lines)
