@@ -38,6 +38,8 @@ from utils.config import AccountConfig, AppConfig, load_accounts_config
 from utils.debug import debug_print, is_debug_enabled
 from utils.notify import notify
 from utils.proxy import get_playwright_proxy, get_proxy_server
+from utils.sub2api import format_check_in_notification as format_sub2api_notification
+from utils.sub2api import run_check_in as run_sub2api_check_in
 
 load_dotenv()
 
@@ -69,7 +71,16 @@ def save_balance_hash(balance_hash):
 def generate_balance_hash(balances):
 	"""生成余额数据的hash"""
 	simple_balances = (
-		{k: {'quota': v.get('quota'), 'used': v.get('used')} for k, v in balances.items()} if balances else {}
+		{
+			k: {
+				'quota': v.get('quota'),
+				'used': v.get('used'),
+				**({'free_balance': v['free_balance']} if 'free_balance' in v else {}),
+			}
+			for k, v in balances.items()
+		}
+		if balances
+		else {}
 	)
 	balance_json = json.dumps(simple_balances, sort_keys=True, separators=(',', ':'))
 	return hashlib.sha256(balance_json.encode('utf-8')).hexdigest()[:16]
@@ -421,6 +432,8 @@ def refresh_access_token(client, account_name: str, provider_config, headers: di
 
 def format_check_in_notification(detail: dict) -> str:
 	"""格式化签到通知消息"""
+	if detail.get('type') == 'sub2api':
+		return format_sub2api_notification(detail['name'], detail['before'], detail['after'])
 	lines = [
 		f'📝 {detail["name"]}',
 		'  ━━━━━━━━━━━━━━━━━━━━',
@@ -463,6 +476,8 @@ async def check_in_account(account: AccountConfig, account_index: int, app_confi
 		return False, None, None
 
 	print(f'ℹ️ {account_name}: Using provider "{account.provider}" ({provider_config.domain})')
+	if provider_config.type == 'sub2api':
+		return await asyncio.to_thread(run_sub2api_check_in, account, account_name, provider_config)
 
 	# 显式访问令牌优先，其次邮箱密码，最后会话 cookies。
 	all_cookies: dict | None = None
@@ -726,8 +741,17 @@ async def main():
 				current_quota = user_info_after['quota']
 				current_used = user_info_after['used_quota']
 				current_balances[account_key] = {'quota': current_quota, 'used': current_used}
+				if 'free_balance' in user_info_after:
+					current_balances[account_key]['free_balance'] = user_info_after['free_balance']
 
-				if user_info_before and user_info_before.get('success'):
+				if user_info_before and user_info_before.get('success') and 'free_balance' in user_info_after:
+					account_check_in_details[account_key] = {
+						'name': account.get_display_name(i),
+						'type': 'sub2api',
+						'before': user_info_before,
+						'after': user_info_after,
+					}
+				elif user_info_before and user_info_before.get('success'):
 					before_quota = user_info_before['quota']
 					before_used = user_info_before['used_quota']
 					after_quota = user_info_after['quota']

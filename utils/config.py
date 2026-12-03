@@ -25,6 +25,9 @@ class ProviderConfig:
 	persist_profile: bool = False
 	auth_mode: Literal['session', 'bearer'] = 'session'
 	console_path: str = '/console'
+	type: Literal['newapi', 'sub2api'] = 'newapi'
+	login_api_path: str = '/api/v1/auth/login'
+	sign_in_status_path: str = '/api/v1/check-in/status'
 
 	def __post_init__(self):
 		required_waf_cookies = set()
@@ -65,6 +68,11 @@ class ProviderConfig:
 			persist_profile=data.get('persist_profile', default_persist_profile),
 			auth_mode=data.get('auth_mode', defaults.auth_mode if defaults else 'session'),
 			console_path=data.get('console_path', defaults.console_path if defaults else '/console'),
+			type=data.get('type', defaults.type if defaults else 'newapi'),
+			login_api_path=data.get('login_api_path', defaults.login_api_path if defaults else '/api/v1/auth/login'),
+			sign_in_status_path=data.get(
+				'sign_in_status_path', defaults.sign_in_status_path if defaults else '/api/v1/check-in/status'
+			),
 		)
 
 	def needs_waf_cookies(self) -> bool:
@@ -111,6 +119,16 @@ class AppConfig:
 				waf_cookie_names=['acw_tc'],
 				use_proxy=True,
 				persist_profile=False,
+			),
+			'linxi': ProviderConfig(
+				name='linxi',
+				type='sub2api',
+				domain='https://k40.shengqainbang.cn',
+				auth_mode='bearer',
+				login_api_path='/api/v1/auth/login',
+				user_info_path='/api/v1/auth/me',
+				sign_in_status_path='/api/v1/check-in/status',
+				sign_in_path='/api/v1/check-in',
 			),
 		}
 

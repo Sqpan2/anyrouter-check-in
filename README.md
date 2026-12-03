@@ -96,7 +96,7 @@ AgentRouter 等使用旧版会话认证的平台，也可继续配置：
 
 - 如果未提供 `provider` 字段，默认使用 `anyrouter`（向后兼容）
 - 如果未提供 `name` 字段，会使用 `Account 1`、`Account 2` 等默认名称
-- `anyrouter` 与 `agentrouter` 配置已内置，无需填写
+- `anyrouter`、`agentrouter` 与 `linxi` 的站点配置已内置，无需设置 `PROVIDERS`；账号的 `provider` 默认是 `anyrouter`，其他站点需要显式指定
 
 以下 session cookies 与 api_user 获取步骤仅适用于 AgentRouter 等旧版平台。
 
@@ -182,7 +182,44 @@ AgentRouter 等使用旧版会话认证的平台，也可继续配置：
 
 ## 自定义 Provider 配置（可选）
 
-默认情况下，`anyrouter`、`agentrouter` 已内置配置，无需额外设置。如果你需要使用其他服务商，可以通过环境变量 `PROVIDERS` 配置：
+默认情况下，`anyrouter`、`agentrouter`、`linxi` 已内置配置，无需额外设置。如果你需要使用其他服务商，可以通过环境变量 `PROVIDERS` 配置：
+
+### Linxi（sub2api）账号配置
+
+在 `ANYROUTER_ACCOUNTS` 中加入以下账号即可，也可以与 AnyRouter、AgentRouter 账号放在同一个数组中：
+
+```json
+[
+  {
+    "name": "Linxi",
+    "provider": "linxi",
+    "email": "your_email@example.com",
+    "password": "your_password"
+  }
+]
+```
+
+GitHub Actions 将这个 JSON 数组填入 `production` 环境的 `ANYROUTER_ACCOUNTS` Secret。本地 `.env` 写成 `ANYROUTER_ACCOUNTS=[{"name":"Linxi","provider":"linxi","email":"your_email@example.com","password":"your_password"}]`。
+
+Linxi 内置域名为 `https://k40.shengqainbang.cn`，通过 API 登录获取 Bearer 令牌，无需 cookies 或 `api_user`。也支持账号配置 `access_token`（优先于邮箱密码），但登录令牌有效期较短，定时任务推荐邮箱密码。程序先查询当日签到状态，未签到时提交一次并回读状态确认；遇到登录验证码、双因素认证或签到 Turnstile 时会提示失败，需要到网页处理。
+
+通知分别显示普通余额和免费余额；奖励使用签到接口返回值，接口未返回金额时不会根据余额差推算。当前支持 Linxi 的余额池签到协议，其他 sub2api 分支需确认接口兼容后才能使用。
+
+兼容该协议的其他站点可配置 `PROVIDERS`，并在账号中引用对应名称：
+
+```json
+{
+  "custom_sub2api": {
+    "type": "sub2api",
+    "domain": "https://example.com",
+    "auth_mode": "bearer",
+    "login_api_path": "/api/v1/auth/login",
+    "user_info_path": "/api/v1/auth/me",
+    "sign_in_status_path": "/api/v1/check-in/status",
+    "sign_in_path": "/api/v1/check-in"
+  }
+}
+```
 
 ### 基础配置（仅域名）
 
@@ -219,7 +256,7 @@ AgentRouter 等使用旧版会话认证的平台，也可继续配置：
 - 不设置或设置为 `null`：直接使用用户提供的 cookies 进行请求（适合无 WAF 保护的网站）
 - 设置为 `"waf_cookies"`：使用 CloakBrowser 打开浏览器获取 WAF cookies 后再进行请求（适合有 WAF 保护的网站）
 
-> 注：`anyrouter` 和 `agentrouter` 已内置默认配置，无需在 `PROVIDERS` 中配置
+> 注：`anyrouter`、`agentrouter` 和 `linxi` 已内置默认配置，无需在 `PROVIDERS` 中配置
 
 ### 在 GitHub Actions 中配置
 
@@ -268,10 +305,15 @@ AgentRouter 等使用旧版会话认证的平台，也可继续配置：
   - `bypass_method: "waf_cookies"`（需要获取 `acw_tc`）
   - `sign_in_path: null`（查询用户信息时自动签到）
   - `use_proxy: true`
+- `linxi`：
+  - `type: "sub2api"`、`auth_mode: "bearer"`
+  - `login_api_path: "/api/v1/auth/login"`、`user_info_path: "/api/v1/auth/me"`
+  - `sign_in_status_path: "/api/v1/check-in/status"`、`sign_in_path: "/api/v1/check-in"`
+  - `use_proxy: false`，无需浏览器或 WAF cookies
 
 **重要提示**：
 
-- `PROVIDERS` 是可选的，不配置则使用内置的 `anyrouter` 和 `agentrouter`
+- `PROVIDERS` 是可选的，不配置则使用内置的 `anyrouter`、`agentrouter` 和 `linxi`
 - 自定义的 provider 配置会覆盖同名的默认配置
 
 ## 代理配置（可选）
