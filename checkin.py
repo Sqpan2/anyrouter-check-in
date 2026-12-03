@@ -431,27 +431,21 @@ def refresh_access_token(client, account_name: str, provider_config, headers: di
 
 
 def format_check_in_notification(detail: dict) -> str:
-	"""格式化签到通知消息"""
+	"""格式化精简签到通知，减少手机端长行和重复信息。"""
 	if detail.get('type') == 'sub2api':
 		return format_sub2api_notification(detail['name'], detail['before'], detail['after'])
 	lines = [
 		f'📝 {detail["name"]}',
-		'  ━━━━━━━━━━━━━━━━━━━━',
-		f'  签到前: 余额 ${detail["before_quota"]:.2f} | 累计消耗 ${detail["before_used"]:.2f}',
-		f'  签到后: 余额 ${detail["after_quota"]:.2f} | 累计消耗 ${detail["after_used"]:.2f}',
+		f'  签到前: 余额 ${detail["before_quota"]:.2f}',
+		f'  签到后: 余额 ${detail["after_quota"]:.2f}',
 	]
 
 	has_reward = detail['check_in_reward'] != 0
 	has_usage = detail['usage_increase'] != 0
 
 	if has_reward or has_usage:
-		lines.append('  ━━━━━━━━━━━━━━━━━━━━')
-
 		if not has_reward and has_usage:
 			lines.append('  今日已签到（期间有使用）')
-
-		if has_reward:
-			lines.append(f'  签到获得: +${detail["check_in_reward"]:.2f}')
 
 		if has_usage:
 			lines.append(f'  期间消耗: ${detail["usage_increase"]:.2f}')
@@ -460,7 +454,7 @@ def format_check_in_notification(detail: dict) -> str:
 			change_symbol = '+' if detail['balance_change'] > 0 else ''
 			lines.append(f'  余额变化: {change_symbol}${detail["balance_change"]:.2f}')
 	else:
-		lines.extend(['  ━━━━━━━━━━━━━━━━━━━━', '  今日已签到，无变化'])
+		lines.append('  今日已签到，无变化')
 
 	return '\n'.join(lines)
 
