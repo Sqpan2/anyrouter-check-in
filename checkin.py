@@ -34,6 +34,8 @@ from utils.browser import (
 	verify_browser_login,
 	wait_for_waf_ready,
 )
+from utils.cchp import format_check_in_notification as format_cchp_notification
+from utils.cchp import run_check_in as run_cchp_check_in
 from utils.config import AccountConfig, AppConfig, load_accounts_config
 from utils.debug import debug_print, is_debug_enabled
 from utils.notify import notify
@@ -434,6 +436,8 @@ def format_check_in_notification(detail: dict) -> str:
 	"""格式化账号完整内容，外层统一添加账号之间的分隔线。"""
 	if detail.get('type') == 'sub2api':
 		return format_sub2api_notification(detail['name'], detail['before'], detail['after'])
+	if detail.get('type') == 'cchp':
+		return format_cchp_notification(detail['name'], detail['before'], detail['after'])
 	lines = [
 		f'📝 {detail["name"]}',
 		f'  签到前: 余额 ${detail["before_quota"]:.2f}',
@@ -462,7 +466,7 @@ def format_check_in_notification(detail: dict) -> str:
 async def check_in_account(account: AccountConfig, account_index: int, app_config: AppConfig):
 	"""为单个账号执行签到操作"""
 	account_name = account.get_display_name(account_index)
-	print(f'\n🔄 Starting to process {account_name}')
+	print(f'🔄 Starting to process {account_name}')
 
 	provider_config = app_config.get_provider(account.provider)
 	if not provider_config:
@@ -472,6 +476,8 @@ async def check_in_account(account: AccountConfig, account_index: int, app_confi
 	print(f'ℹ️ {account_name}: Using provider "{account.provider}" ({provider_config.domain})')
 	if provider_config.type == 'sub2api':
 		return await asyncio.to_thread(run_sub2api_check_in, account, account_name, provider_config)
+	if provider_config.type == 'cchp':
+		return await asyncio.to_thread(run_cchp_check_in, account, account_name, provider_config)
 
 	# 显式访问令牌优先，其次邮箱密码，最后会话 cookies。
 	all_cookies: dict | None = None
@@ -738,10 +744,14 @@ async def main():
 				if 'free_balance' in user_info_after:
 					current_balances[account_key]['free_balance'] = user_info_after['free_balance']
 
-				if user_info_before and user_info_before.get('success') and user_info_after.get('type') == 'sub2api':
+				if (
+					user_info_before
+					and user_info_before.get('success')
+					and user_info_after.get('type') in ('sub2api', 'cchp')
+				):
 					account_check_in_details[account_key] = {
 						'name': account.get_display_name(i),
-						'type': 'sub2api',
+						'type': user_info_after['type'],
 						'before': user_info_before,
 						'after': user_info_after,
 					}
