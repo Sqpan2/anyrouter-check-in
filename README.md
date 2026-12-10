@@ -7,7 +7,7 @@
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![License](https://img.shields.io/github/license/millylee/anyrouter-check-in)](LICENSE)
 
-多平台多账号自动签到，支持 NewAPI、OneAPI 及部分 sub2api 分支，目前内置支持 AnyRouter、AgentRouter、林夕、ChatflowsAI 与轻享AI，其它可根据文档进行摸索配置。
+多平台多账号自动签到，支持 NewAPI、OneAPI、部分 sub2api 分支及 CCHP。目前内置支持 AnyRouter、AgentRouter、林夕、ChatflowsAI、轻享AI 与 PiLab，其它可根据文档进行摸索配置。
 
 推荐搭配使用[Auo](https://github.com/millylee/auo)，支持任意 Claude Code Token 切换的工具。
 
@@ -39,8 +39,11 @@
 | [林夕](https://k40.shengqainbang.cn) | `linxi` | `email` + `password` |
 | [ChatflowsAI](https://ai.chatflowsai.com) | `chatflows` | `email` + `password` |
 | [轻享AI](https://gogo.aiqingxiang.xyz) | `qingxiang` | `email` + `password` |
+| [PiLab](https://ccm.ppplab.shop/app/wallet) | `pilab` | `email` + `password`，或 `access_token`（管理 API Token） |
 
 AnyRouter：在[安全设置](https://anyrouter.top/security)创建访问令牌（`nap_` 开头），填写到 `access_token`。创建时授权读取用户信息、查询签到状态和执行签到，并确认有效期。这里需要的是用户访问令牌，模型调用使用的 API Key 不能替代。
+
+PiLab：填写 PiLab 的登录邮箱和密码即可，无需 `access_token` 或 Cookie。用邮箱密码时请省略 `access_token`，不要留空；如果已有管理 API Token，也可以继续用 `access_token`，两种都填时优先使用 Token。
 
 其他站点：填写注册邮箱 `email` 和登录密码 `password`，脚本每次运行自动登录后签到。
 
@@ -75,8 +78,8 @@ AnyRouter：在[安全设置](https://anyrouter.top/security)创建访问令牌�
 
 **字段说明**：
 
-- `access_token`：AnyRouter 安全设置生成的用户访问令牌
-- `email` + `password`：AgentRouter、林夕、ChatflowsAI、轻享AI 的注册邮箱和登录密码
+- `access_token`：AnyRouter 的用户访问令牌或 PiLab 的管理 API Token
+- `email` + `password`：AgentRouter、林夕、ChatflowsAI、轻享AI、PiLab 的登录邮箱和密码
 - `provider` (可选)：指定使用的服务商，默认为 `anyrouter`
 - `name` (可选)：自定义账号显示名称，用于通知和日志中标识账号
 
@@ -84,7 +87,7 @@ AnyRouter：在[安全设置](https://anyrouter.top/security)创建访问令牌�
 
 - 如果未提供 `provider` 字段，默认使用 `anyrouter`（向后兼容）
 - 如果未提供 `name` 字段，会使用 `Account 1`、`Account 2` 等默认名称
-- `anyrouter`、`agentrouter`、`linxi`、`chatflows` 与 `qingxiang` 的站点配置已内置，无需设置 `PROVIDERS`；账号的 `provider` 默认是 `anyrouter`，其他站点需要显式指定
+- `anyrouter`、`agentrouter`、`linxi`、`chatflows`、`qingxiang` 与 `pilab` 的站点配置已内置，无需设置 `PROVIDERS`；账号的 `provider` 默认是 `anyrouter`，其他站点需要显式指定
 
 ### 5. 启用 GitHub Actions
 
@@ -99,21 +102,21 @@ AnyRouter：在[安全设置](https://anyrouter.top/security)创建访问令牌�
 
 1. 在 "Actions" 选项卡中，点击 "AnyRouter 自动签到"
 2. 点击 "Run workflow" 按钮
-3. 确认运行
+3. 选择已推送且包含所需站点支持的分支，确认运行
 
 ![运行结果](./assets/check-in.png)
 
 ## 执行时间
 
-- 每天北京时间 13:00 自动执行（GitHub Actions 使用 UTC，cron 为 `0 5 * * *`）；实际启动时间可能因 Actions 排队延迟
+- 每天北京时间 13:00 自动执行（GitHub Actions 使用 UTC，cron 为 `0 5 * * *`）；定时任务只运行默认分支上的代码，实际启动时间可能因 Actions 排队延迟
 - 你也可以随时手动触发签到
 
 ## 注意事项
 
-- AnyRouter 推荐使用 `access_token`；其他内置站点使用 `email` 和 `password`
+- AnyRouter 推荐使用 `access_token`；其余内置站点可使用 `email` 和 `password`
 - 可以在 Actions 页面查看详细的运行日志
 - 支持部分账号失败，只要有账号成功签到，整个任务就不会失败
-- AnyRouter 报 401 时请检查访问令牌是否过期或被撤销，403 时请检查授权权限；其他站点登录失败时请检查邮箱和密码。若网站要求验证码或双因素认证，请先在官网处理
+- 使用 `access_token` 时，报 401 请检查令牌有效期，报 403 请检查授权；使用邮箱密码时，请检查登录信息。若网站要求人机验证或双因素认证，请到官网处理
 - 请求 200，但出现 Error 1040（08004）：Too many connections，官方数据库问题，目前已修复，但遇到几次了，详见 [#7](https://github.com/millylee/anyrouter-check-in/issues/7)
 
 ## 配置示例
@@ -137,7 +140,7 @@ AnyRouter：在[安全设置](https://anyrouter.top/security)创建访问令牌�
 
 ### 多服务商配置
 
-以下示例包含全部五个内置站点，保留需要的账号即可。将整个 JSON 数组填入 `production` 环境的 `ANYROUTER_ACCOUNTS` Secret：
+以下示例包含全部六个内置站点，保留需要的账号即可。将整个 JSON 数组填入 `production` 环境的 `ANYROUTER_ACCOUNTS` Secret：
 
 ```json
 [
@@ -169,6 +172,12 @@ AnyRouter：在[安全设置](https://anyrouter.top/security)创建访问令牌�
     "provider": "qingxiang",
     "email": "your_email@example.com",
     "password": "your_password"
+  },
+  {
+    "name": "PiLab",
+    "provider": "pilab",
+    "email": "your_email@example.com",
+    "password": "your_password"
   }
 ]
 ```
@@ -187,9 +196,17 @@ AnyRouter：在[安全设置](https://anyrouter.top/security)创建访问令牌�
 
 ChatflowsAI 每天北京时间 12:00 重置，程序以接口返回的当前周期状态判断是否需要签到。轻享AI 以接口的 `checked_in_today` 判断，不触发付费补签。奖励只读取签到接口返回值，接口未返回金额时不会根据余额差推算。林夕通知分别显示普通余额和免费余额；两个单余额站点仅显示签到前后余额。通知使用 17 个字符的横线分隔完整账号内容，账号名、余额和签到状态均包含在横线之间，相邻账号共用一条横线。其他 sub2api 分支需确认接口兼容后才能使用。
 
+### PiLab（CCHP）说明
+
+使用邮箱密码时，脚本每次在独立的 Chromium 会话里登录，运行后关闭浏览器，不保存登录 Cookie。签到使用网站当前组织；如未选中组织，则使用有效默认组织或唯一所属组织。多个组织且无默认组织时，请先到官网设置。GitHub Actions 会安装 Chromium；本地需先执行 `uv run python -m playwright install --no-shell chromium`（Linux 如缺少系统依赖，可加 `--with-deps`）。不要将密码提交到仓库。
+
+可选的[管理 API Token](https://cch-plus.com/zh-CN/docs/operations/management-tokens)以 `cch_auth_live_` 开头，需授权 `wallet:read` 和 `wallet:use`；签到和钱包余额以 Token 所属组织为准，模型 API Key 不能替代。Token 方式不依赖浏览器。
+
+脚本先读取站点的签到状态，未签到时只提交一次，并回读同一活动日的状态。通知使用接口返回的奖励和钱包余额，不根据余额变化推算奖励。如果站点要求人机验证或双因素认证，请到 [PiLab](https://ccm.ppplab.shop/app/wallet) 手动处理。
+
 ## 自定义 Provider 配置（可选）
 
-`anyrouter`、`agentrouter`、`linxi`、`chatflows`、`qingxiang` 已内置配置，无需设置 `PROVIDERS`。使用其他服务商时，可通过环境变量 `PROVIDERS` 配置站点，再在 `ANYROUTER_ACCOUNTS` 中填写对应的 `provider`、`email` 和 `password`。
+`anyrouter`、`agentrouter`、`linxi`、`chatflows`、`qingxiang` 和 `pilab` 已内置配置，无需设置 `PROVIDERS`。使用其他服务商时，可通过环境变量 `PROVIDERS` 配置站点，再在 `ANYROUTER_ACCOUNTS` 中填写对应的 `provider` 和账号凭据。
 
 ### sub2api 站点
 
@@ -244,7 +261,7 @@ ChatflowsAI 每天北京时间 12:00 重置，程序以接口返回的当前周�
 - 不设置或设置为 `null`：无需额外获取 WAF cookies，登录后直接请求接口（适合无 WAF 保护的网站）
 - 设置为 `"waf_cookies"`：使用 CloakBrowser 打开浏览器获取 WAF cookies 后再进行请求（适合有 WAF 保护的网站）
 
-> 注：`anyrouter`、`agentrouter`、`linxi`、`chatflows` 和 `qingxiang` 已内置默认配置，无需在 `PROVIDERS` 中配置
+> 注：`anyrouter`、`agentrouter`、`linxi`、`chatflows`、`qingxiang` 和 `pilab` 已内置默认配置，无需在 `PROVIDERS` 中配置
 
 ### 在 GitHub Actions 中配置
 
@@ -293,10 +310,14 @@ ChatflowsAI 每天北京时间 12:00 重置，程序以接口返回的当前周�
   - `type: "sub2api"`、`auth_mode: "bearer"`、`sub2api_protocol: "single_balance"`
   - 登录、用户信息与签到路径同林夕；单余额，签到请求无需验证码字段
   - `use_proxy: false`，无需浏览器或 WAF cookies
+- `pilab`：
+  - `type: "cchp"`，按账号配置选择邮箱密码或管理 API Token
+  - `user_info_path: "/api/account/wallet"`，签到状态和提交路径均为 `/api/account/wallet/checkin`
+  - `use_proxy: false`，无需手动提供 Cookie
 
 **重要提示**：
 
-- `PROVIDERS` 是可选的，不配置则使用内置的 `anyrouter`、`agentrouter`、`linxi`、`chatflows` 和 `qingxiang`
+- `PROVIDERS` 是可选的，不配置则使用内置的 `anyrouter`、`agentrouter`、`linxi`、`chatflows`、`qingxiang` 和 `pilab`
 - 自定义的 provider 配置会覆盖同名的默认配置
 
 ## 代理配置（可选）
@@ -391,6 +412,9 @@ uv sync --dev
 # 安装 CloakBrowser 浏览器
 uv run python -m cloakbrowser install
 # 如需使用本地浏览器，可设置 CLOAKBROWSER_BINARY_PATH=/path/to/browser
+
+# 仅 PiLab 邮箱密码登录需要安装标准 Chromium
+uv run python -m playwright install --no-shell chromium
 
 # 创建 .env 文件并配置（注意：JSON 必须是单行格式）
 # 示例：

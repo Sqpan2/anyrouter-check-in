@@ -63,6 +63,9 @@ jobs:
         uv run python -m cloakbrowser install
         echo "✅ CloakBrowser 安装完成"
 
+    - name: 安装 PiLab 登录用 Chromium
+      run: uv run python -m playwright install --with-deps --no-shell chromium
+
     - name: 恢复余额历史缓存
       uses: actions/cache@v5
       with:

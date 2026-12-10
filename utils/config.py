@@ -25,7 +25,7 @@ class ProviderConfig:
 	persist_profile: bool = False
 	auth_mode: Literal['session', 'bearer'] = 'session'
 	console_path: str = '/console'
-	type: Literal['newapi', 'sub2api'] = 'newapi'
+	type: Literal['newapi', 'sub2api', 'cchp'] = 'newapi'
 	login_api_path: str = '/api/v1/auth/login'
 	sign_in_status_path: str = '/api/v1/check-in/status'
 	sub2api_protocol: Literal['balance_pool', 'single_balance', 'chatflows'] = 'balance_pool'
@@ -152,6 +152,15 @@ class AppConfig:
 				sign_in_path='/api/v1/check-in',
 				sub2api_protocol='single_balance',
 			),
+			'pilab': ProviderConfig(
+				name='pilab',
+				type='cchp',
+				domain='https://ccm.ppplab.shop',
+				login_api_path='/api/auth/sign-in/password',
+				user_info_path='/api/account/wallet',
+				sign_in_status_path='/api/account/wallet/checkin',
+				sign_in_path='/api/account/wallet/checkin',
+			),
 		}
 
 		# 尝试从环境变量加载自定义 providers
@@ -198,7 +207,7 @@ class AccountConfig:
 	provider: str = 'anyrouter'
 	name: str | None = None
 	email: str | None = None
-	password: str | None = None
+	password: str | None = field(default=None, repr=False)
 	access_token: str | None = field(default=None, repr=False)
 
 	@classmethod
